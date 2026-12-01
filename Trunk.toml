@@ -12,6 +12,13 @@ public_url = "/MathCATDemo/"
 # Build in release mode.
 release = true
 
+# Run locally, the demo loads the MathML polyfills from polyfill/ (see POLYFILL_BASE in index.html).
+# Serve a checkout of https://github.com/w3c/mathml-polyfills on port 8701 (for example, in that
+# folder: python -m http.server 8701 --bind 127.0.0.1) and this passes polyfill/ on to it.
+[[proxy]]
+rewrite = "/MathCATDemo/polyfill/"
+backend = "http://127.0.0.1:8701/"
+
 [watch]
 # Paths to watch. The `build.target`'s parent folder is watched by default.
 # Paths to ignore.
