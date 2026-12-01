@@ -222,6 +222,11 @@ textarea {
   // margin: -1px;   // looks better with padding, but that sometimes causes shifts -- hmmm...
 }
 
+// the cells inside a box of an elementary math row (see addRowHighlights in index.html)
+.sync-highlight-text {
+  color: yellow;
+}
+
 .nav-highlight {
   // color: white;
   // background: #0f1d68;
