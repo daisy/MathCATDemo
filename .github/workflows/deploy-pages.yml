@@ -4,15 +4,17 @@ name: Deploy GitHub Pages
 #   built against the latest successful daisy/MathCAT Rust run on main
 # braille-parser → https://daisy.github.io/MathCATDemo/input/
 #   built against the latest successful daisy/MathCAT Rust run on braille-parser
+# spatial-braille → https://daisy.github.io/MathCATDemo/spatial-braille/
+#   built against the latest successful daisy/MathCAT Rust run on spatial-braille
 #
-# Rebuild without a new commit: Actions → Deploy GitHub Pages → Run workflow,
-# and choose main or braille-parser. The button is available once this file
-# is on the default branch.
+# Rebuild without a new commit: Actions → Deploy GitHub Pages → Run workflow
+# from main, braille-parser, or spatial-braille. The button is available once
+# this file is on the default branch.
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, braille-parser]
+    branches: [main, braille-parser, spatial-braille]
 
 permissions:
   contents: write
@@ -43,8 +45,13 @@ jobs:
               echo "public_url=/MathCATDemo/input/" >> "$GITHUB_OUTPUT"
               echo "destination=input" >> "$GITHUB_OUTPUT"
               ;;
+            spatial-braille)
+              echo "mathcat_branch=spatial-braille" >> "$GITHUB_OUTPUT"
+              echo "public_url=/MathCATDemo/spatial-braille/" >> "$GITHUB_OUTPUT"
+              echo "destination=spatial-braille" >> "$GITHUB_OUTPUT"
+              ;;
             *)
-              echo "Run this workflow from main or braille-parser (got: $REF_NAME)." >&2
+              echo "Run this workflow from main, braille-parser, or spatial-braille (got: $REF_NAME)." >&2
               exit 1
               ;;
           esac
@@ -134,11 +141,20 @@ jobs:
           destination_dir: input
           keep_files: true
 
+      - name: Deploy to gh-pages (spatial-braille/)
+        if: steps.target.outputs.destination == 'spatial-braille'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: MathCATDemo/dist
+          destination_dir: spatial-braille
+          keep_files: true
+
       - name: Deploy to gh-pages (site root)
         if: steps.target.outputs.destination == 'root'
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: MathCATDemo/dist
-          # Preserve /input from the braille-parser deploy.
+          # Preserve /input and /spatial-braille from the other deploys.
           keep_files: true

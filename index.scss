@@ -102,6 +102,13 @@ textarea {
 #braille {
   font-family: courier;
   font-size: 150%;
+  // Spatial braille is several lines. Size the field to the longest line and to
+  // every line, instead of wrapping or scrolling inside the page column.
+  width: max-content;
+  min-width: 100%;
+  height: auto;
+  white-space: pre;
+  overflow: visible;
 }
 
 .sync-highlight {
