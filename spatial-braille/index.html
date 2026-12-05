@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>MathCAT Demo</title>
+
+    <!-- MathJax-related stuff -->
+    <script>
+    MathJax = {
+      loader: {load: ['input/tex', '[tex]/mhchem', 'input/asciimath', '[mml]/mml3', 'a11y/assistive-mml']},
+      tex: {packages: {'[+]': ['mhchem']}},
+      mml: {parseAs: 'xml'},
+      startup: {
+        typeset: false, // demo converts math manually, not via page typeset
+        ready() {
+          MathJax.startup.defaultReady();
+          // combined component loads a11y extensions after config; disable their pipeline
+          const disabled = ['enrich', 'attachSpeech', 'complexity', 'explorable', 'addMenu', 'getMenu', 'checkLoading'];
+          for (const id of disabled) {
+            MathJax.startup.document.renderActions[id] = [];
+          }
+        },
+      },
+      options: {
+        enableMenu: false, // interferes with navigation
+        enableAssistiveMml: true, // hidden MathML for MathCAT/screen readers
+        enableEnrichment: false,   // disable SRE semantic enrichment
+        enableSpeech: false,       // disable SRE speech strings
+        enableBraille: false,      // disable SRE Braille labels
+        enableExplorer: false,     // disable MathJax expression explorer
+        enableComplexity: false,
+        // menuOptions.settings control a11y when the combined component loads ui/menu
+        menuOptions: {
+          settings: {
+            showSRE: false,       // omit data-semantic-* attributes from output
+            enrich: false,
+            speech: false,
+            braille: false,
+            collapsible: false,
+            assistiveMml: true,
+          },
+        },
+        // typesetPromise and convert functions use renderActions
+        renderActions: {
+          enrich: [],
+          attachSpeech: [],
+          complexity: [],
+          explorable: [],
+          addMenu: [],
+          getMenu: [],
+          checkLoading: [],
+        },
+        a11y: {
+          speech: false,
+          braille: false,
+          voicing: false,
+          subtitles: false,
+          viewBraille: false,
+          help: false,
+        },
+      }
+    };
+
+    const MATH_DISPLAY_ID = 'math-display';
+
+    function findNavigationElement(id) {
+      const output = document.getElementById('mathml-output');
+      if (!output || !id) {
+        return null;
+      }
+      for (const element of output.querySelectorAll('[id]')) {
+        if (element.id === id && !element.closest('mjx-assistive-mml')) {
+          return element;
+        }
+      }
+      return null;
+    }
+
+    // The shadow roots of the elementary math (mstack/mlongdiv) drawings that the polyfill made.
+    function elemMathDrawings() {
+      const output = document.getElementById('mathml-output');
+      if (!output) {
+        return [];
+      }
+      return [...output.querySelectorAll('*')]
+        .filter(el => el.shadowRoot && el.shadowRoot.querySelector('div.elem-math'))
+        .map(el => el.shadowRoot);
+    }
+
+    // The elements to highlight for the MathML element `id`.
+    // The polyfill draws elementary math in a shadow root, and hides the MathML it drew (kept for
+    // MathCAT and screen readers), so for an element in a stack the visible elements are in the drawing:
+    //  - MathML that isn't a plain token is copied into its cell, id and all;
+    //  - otherwise, the cells and carries whose data-source-id is `id` or the id of an element in it.
+    //    For an `offset` (a character of a number, as MathCAT reports it), the cell whose
+    //    data-nav-offset is that offset.
+    // An element that holds a stack and other things is highlighted itself as well as the stack's cells.
+    function findHighlightTargets(id, offset) {
+      const element = findNavigationElement(id);
+      if (!element) {
+        return [];
+      }
+      const drawings = elemMathDrawings();
+      if (drawings.length === 0) {
+        return [element];
+      }
+      for (const root of drawings) {
+        const copy = [...root.querySelectorAll('[id]')].find(el => el.id === id);
+        if (copy) {
+          return [copy];
+        }
+      }
+      const ids = new Set([id, ...[...element.querySelectorAll('[id]')].map(el => el.id)]);
+      let cells = drawings.flatMap(root =>
+        [...root.querySelectorAll('[data-source-id]')].filter(el => ids.has(el.dataset.sourceId)));
+      if (offset > 0) {
+        const cell = cells.find(el => el.dataset.sourceId === id && el.dataset.navOffset === String(offset));
+        if (cell) {
+          cells = [cell];
+        }
+      }
+      if (cells.length === 0) {
+        return [element];     // not drawn by the polyfill (or not drawn as a cell, such as an msline)
+      }
+      return element.closest('mstack, mlongdiv') ? cells : [element, ...cells];
+    }
+
+    // A node drawn as several cells of an elementary math drawing (e.g., the digits of a number) gets one box per drawn row
+    // instead of a box around each cell. In a row, cells of the node that are next to each other share a box, and so do cells
+    // that only have blank cells between them. Cells with something else between them get separate boxes. For example, a
+    // long division's divisor and dividend are separated by the division bracket.
+    // The box is a div drawn behind the cells. The cells get `${className}-text` (e.g., for the text color).
+    // Returns the targets that aren't drawn as cells, which are highlighted as usual.
+    // An msline gets a box around the line it draws (see addLineHighlight).
+    const ROW_HIGHLIGHT_CLASS = 'elem-math-row-highlight';
+    function addRowHighlights(targets, className) {
+      if (targets.length === 1 && targets[0].localName === 'msline' && addLineHighlight(targets[0], className)) {
+        return [];
+      }
+      const units = targets.filter(el => el.classList.contains('elem-math-cell'));
+      if (units.length < 2) {
+        return targets;
+      }
+      // drawn content (the division bracket, a rule) isn't blank even if it has no text
+      const isBlank = unit => unit.textContent.replace(/[\s  ]/g, '') === '' &&
+                              !unit.querySelector('.curved-line') && !unit.classList.contains('elem-math-vrule-cell');
+      const unitSet = new Set(units);
+      const grids = new Set(units.map(unit => gridCellOf(unit).parentElement));
+      for (const grid of grids) {
+        // the units of each drawn row, in the order they are drawn (cells are added in column order)
+        const rows = new Map();
+        for (const cell of grid.children) {
+          if (!cell.classList.contains('elem-math-cell') || cell.classList.contains('elem-math-spacer')) {
+            continue;
+          }
+          const inner = [...cell.children].filter(child => child.classList.contains('elem-math-cell'));
+          const row = cell.style.gridRow;
+          if (!rows.has(row)) {
+            rows.set(row, []);
+          }
+          rows.get(row).push(...(inner.length > 0 ? inner : [cell]));
+        }
+        for (const rowUnits of rows.values()) {
+          let run = [];
+          let gap = [];
+          const finishRun = () => {
+            if (run.length > 0) {
+              drawRowHighlight(grid, run, className);
+            }
+            run = [];
+            gap = [];
+          };
+          for (const unit of rowUnits) {
+            if (unitSet.has(unit)) {
+              run.push(...gap, unit);
+              gap = [];
+            } else if (run.length > 0 && isBlank(unit)) {
+              gap.push(unit);
+            } else {
+              finishRun();
+            }
+          }
+          finishRun();
+        }
+      }
+      return targets.filter(el => !unitSet.has(el));
+    }
+
+    // The cell of the grid that a drawn element is or is in (e.g., the boxes of a trailing cell are inside a cell of the grid).
+    function gridCellOf(el) {
+      return el.parentElement.classList.contains('elem-math') ? el : el.parentElement.closest('.elem-math > *');
+    }
+
+    // The polyfill draws an msline as the bottom borders of cells of the row before it (and, for an overhang, a div in the
+    // first or last of those cells), so the box goes around those borders. Returns false if the line isn't found.
+    function addLineHighlight(msline, className) {
+      const row = rowBeforeLine(msline);
+      if (!row) {
+        return false;
+      }
+      const ids = new Set([row.id, ...[...row.querySelectorAll('[id]')].map(el => el.id)].filter(id => id));
+      for (const root of elemMathDrawings()) {
+        const drawn = [...root.querySelectorAll('[data-source-id]')].filter(el => ids.has(el.dataset.sourceId));
+        if (drawn.length === 0) {
+          continue;
+        }
+        const rowCell = gridCellOf(drawn[0]);
+        const grid = rowCell.parentElement;
+        const underlined = [...grid.children].filter(cell => cell.style.gridRow === rowCell.style.gridRow &&
+                                                             parseFloat(getComputedStyle(cell).borderBottomWidth) > 0);
+        if (underlined.length === 0) {
+          return false;
+        }
+        const pad = 3;    // px around the line, so the box doesn't hide it
+        const rects = underlined.map(cell => {
+          const r = cell.getBoundingClientRect();
+          return {left: r.left, right: r.right, top: r.bottom - parseFloat(getComputedStyle(cell).borderBottomWidth), bottom: r.bottom};
+        });
+        for (const overhang of grid.querySelectorAll('.elem-math-overhang')) {
+          if (underlined.includes(gridCellOf(overhang))) {
+            rects.push(overhang.getBoundingClientRect());
+          }
+        }
+        drawHighlightBox(grid, rects.map(r => ({left: r.left - pad, right: r.right + pad, top: r.top - pad, bottom: r.bottom + pad})),
+                         className);
+        return true;
+      }
+      return false;
+    }
+
+    // The row (e.g., an msrow or mn) that the polyfill underlines for `msline`: the row before it, looking into msgroups.
+    function rowBeforeLine(msline) {
+      const isStyleWrapper = el => el.localName === 'mstyle' && el.children.length === 1;
+      const lastRowIn = el => {
+        while (el && (el.localName === 'msgroup' || isStyleWrapper(el))) {
+          el = el.lastElementChild;
+        }
+        return el;
+      };
+      let el = isStyleWrapper(msline.parentElement) ? msline.parentElement : msline;
+      while (el) {
+        if (el.previousElementSibling) {
+          const row = lastRowIn(el.previousElementSibling);
+          if (row && row.localName === 'msline') {
+            return rowBeforeLine(row);    // two lines under the same row
+          }
+          return row;
+        }
+        el = el.parentElement;
+        if (!el || !(el.localName === 'msgroup' || isStyleWrapper(el))) {
+          return null;
+        }
+      }
+      return null;
+    }
+
+    // Draw one box around `cells` (a run of cells in a row of `grid`), inside their borders (e.g., the division bar).
+    function drawRowHighlight(grid, cells, className) {
+      const inner = el => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return {
+          left: r.left + parseFloat(cs.borderLeftWidth), right: r.right - parseFloat(cs.borderRightWidth),
+          top: r.top + parseFloat(cs.borderTopWidth), bottom: r.bottom - parseFloat(cs.borderBottomWidth),
+        };
+      };
+      drawHighlightBox(grid, cells.map(inner), className);
+      for (const cell of cells) {
+        cell.classList.add(`${className}-text`);
+      }
+    }
+
+    // Draw one box (behind the drawing's cells) that covers `rects` (client coordinates).
+    function drawHighlightBox(grid, rects, className) {
+      const gridRect = grid.getBoundingClientRect();
+      const gridStyle = getComputedStyle(grid);
+      const originLeft = gridRect.left + parseFloat(gridStyle.borderLeftWidth);
+      const originTop = gridRect.top + parseFloat(gridStyle.borderTopWidth);
+      const left = Math.min(...rects.map(r => r.left));
+      const top = Math.min(...rects.map(r => r.top));
+      const box = document.createElement('div');
+      box.className = `${className} ${ROW_HIGHLIGHT_CLASS}`;
+      Object.assign(box.style, {
+        position: 'absolute', pointerEvents: 'none', zIndex: '-1',
+        left: `${left - originLeft}px`, top: `${top - originTop}px`,
+        width: `${Math.max(...rects.map(r => r.right)) - left}px`, height: `${Math.max(...rects.map(r => r.bottom)) - top}px`,
+      });
+      if (gridStyle.position === 'static') {
+        grid.style.position = 'relative';
+      }
+      grid.style.isolation = 'isolate';     // the box is behind the cells but in front of whatever is behind the drawing
+      grid.appendChild(box);
+    }
+
+    function removeRowHighlights(className) {
+      for (const root of elemMathDrawings()) {
+        root.querySelectorAll(`.${ROW_HIGHLIGHT_CLASS}.${className}`).forEach(box => box.remove());
+        root.querySelectorAll(`.${className}-text`).forEach(cell => cell.classList.remove(`${className}-text`));
+      }
+    }
+
+    // The boxes are placed where the cells are, so they are drawn again when the page's layout changes.
+    const rowHighlighted = new Map();     // className -> [id, offset]
+    window.addEventListener('resize', () => {
+      for (const [className, [id, offset]] of rowHighlighted) {
+        removeRowHighlights(className);
+        addRowHighlights(findHighlightTargets(id, offset), className);
+      }
+    });
+
+    // The page's highlight rules, copied into each elementary math drawing: page CSS doesn't reach into a shadow root.
+    function addHighlightStylesToDrawings() {
+      const rules = [];
+      for (const sheet of document.styleSheets) {
+        let cssRules;
+        try {
+          cssRules = sheet.cssRules;
+        } catch (e) {
+          continue;     // a cross-origin stylesheet (MathJax's, for example)
+        }
+        for (const rule of cssRules) {
+          if (rule.selectorText && /\.(nav|sync)-highlight\b/.test(rule.selectorText)) {
+            rules.push(rule.cssText);
+          }
+        }
+      }
+      for (const root of elemMathDrawings()) {
+        const style = document.createElement('style');
+        style.textContent = rules.join('\n');
+        root.appendChild(style);
+      }
+    }
+
+    // Convert MathML, TeX (properly delimitated), and ASCIIMath (properly delimitated)
+    async function ConvertToMathML(math_str, math_format) {
+      await MathJax.startup.promise;
+      let options = {display: true};
+      let mathml;
+      try {
+        if (math_format == 'ASCIIMath') {
+          mathml = await MathJax.asciimath2mmlPromise(math_str, options);
+        } else if (math_format == 'TeX') {
+          mathml = await MathJax.tex2mmlPromise(math_str, options);
+        } else {  // should be "MathML"
+          mathml = await MathJax.mathml2mmlPromise(math_str, options);
+        };
+      } catch (e) {
+        console.error("MathJax conversion error: ", e);
+        mathml = "<math><merror><mtext>MathJax conversion error</mtext></merror></math>"
+      }
+      console.log("ConvertToMathML:\n" + mathml.toString());
+      return mathml;
+    }
+
+    // Elementary math (mstack/mlongdiv) is not MathML Core; the W3C polyfill
+    // draws a CSS grid and keeps the original MathML for MathCAT/a11y.
+    // https://w3c.github.io/mathml-polyfills/elem-math/
+    const ELEM_MATH_RE = /<\/?\s*(?:mstack|mlongdiv)\b/i;
+    const MATHML_NS = 'http://www.w3.org/1998/Math/MathML';
+    let elemMathPolyfillPromise = null;
+    // Where the MathML polyfills come from:
+    //  - ?polyfill=<url> in the page's URL (a server elsewhere must send Access-Control-Allow-Origin,
+    //    since these are module imports);
+    //  - when the demo runs locally, polyfill/ next to the page: `trunk serve` proxies it to a local
+    //    polyfill checkout (see Trunk.toml), and a local build can have a copy of the checkout there;
+    //  - otherwise the published polyfills.
+    const POLYFILL_BASE = (() => {
+      const base = new URLSearchParams(location.search).get('polyfill');
+      if (base) {
+        return new URL(base.endsWith('/') ? base : base + '/', location.href).href;
+      }
+      if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+        return new URL('polyfill/', location.href).href;
+      }
+      return 'https://w3c.github.io/mathml-polyfills/';
+    })();
+
+    // Every polyfill, in the order all-polyfills.js loads them (that order is the order they run in).
+    // A stack's cells can hold any MathML (menclose, mpadded, ...), and MathJax doesn't draw inside
+    // the polyfill's grid, so all of them are loaded. all-polyfills.js itself isn't used: it
+    // transforms every math on the page when it loads, and the published copy runs even when
+    // window.doNotRunTransformsOnPageLoad is true. They are only used on elementary math (see
+    // TypesetMathML); everything else is drawn by MathJax.
+    const POLYFILL_MODULES = [
+      'mstyle/mstyle.js', 'maction/maction.js', 'mglyph/mglyph.js', 'mfenced/mfenced.js',
+      'semantics/semantics.js', 'bevelled/bevelled.js', 'accent/accent.js', 'horiz-align/horiz-align.js',
+      'scriptshift/scriptshift.js', 'mathsize/mathsize.js', 'namedspace/namedspace.js', 'menclose/menclose.js',
+      'linethickness/linethickness.js', 'ms/ms.js', 'mathvariant/mathvariant.js', 'mpadded/mpadded.js',
+      'malign/malign.js', 'mtable/mtable.js', 'elem-math/elemMath.js', 'linebreaking/linebreaking.js',
+      'href/href.js',
+    ];
+
+    async function ensureElemMathPolyfill() {
+      if (!elemMathPolyfillPromise) {
+        elemMathPolyfillPromise = (async () => {
+          // One module that imports them all: they download in parallel but run in order.
+          const loader = POLYFILL_MODULES.map(path => `import ${JSON.stringify(POLYFILL_BASE + path)};`).join('\n');
+          const loaderUrl = URL.createObjectURL(new Blob([loader], { type: 'text/javascript' }));
+          try {
+            await import(loaderUrl);
+          } finally {
+            URL.revokeObjectURL(loaderUrl);
+          }
+          const { _MathTransforms } = await import(POLYFILL_BASE + 'common/math-transforms.js');
+          if (!document.getElementById('mathml-elem-math-polyfill-css')) {
+            const sheet = _MathTransforms.getCSSStyleSheet();
+            sheet.id = 'mathml-elem-math-polyfill-css';
+            document.head.appendChild(sheet);
+          }
+          window._MathTransforms = _MathTransforms;
+          return _MathTransforms;
+        })();
+      }
+      return elemMathPolyfillPromise;
+    }
+
+    // HTML innerHTML does not treat <none/> / <msline/> as empty; nested <none>
+    // breaks mscarries columns. Parse as XML like the W3C polyfill demo, and
+    // force the MathML namespace so querySelectorAll('mstack') matches after import.
+    function insertMathMLXml(container, mathml) {
+      let text = mathml.trim().replace(/^\uFEFF/, '');
+      text = text.replace(/^\s*<\?xml[\s\S]*?\?>/, '').trim();
+      const mathOpen = text.match(/<math\b[^>]*>/i)?.[0] || '';
+      if (mathOpen && !/\sxmlns\s*=/i.test(mathOpen)) {
+        text = text.replace(/<math\b/i, `<math xmlns="${MATHML_NS}"`);
+      }
+      const parsed = new DOMParser().parseFromString(text, 'application/xml');
+      if (parsed.querySelector('parsererror')) {
+        console.warn('MathML XML parse failed; falling back to innerHTML');
+        container.innerHTML = mathml;
+        return;
+      }
+      const maths = [...parsed.getElementsByTagNameNS(MATHML_NS, 'math')];
+      container.replaceChildren();
+      if (maths.length) {
+        for (const math of maths) {
+          container.appendChild(document.importNode(math, true));
+        }
+      } else {
+        console.warn('No namespaced <math> after XML parse; falling back to innerHTML');
+        container.innerHTML = mathml;
+      }
+    }
+
+    // Insert canonical MathML. Elementary math uses the W3C polyfill; everything
+    // else goes through MathJax's typeset pipeline.
+    async function TypesetMathML(mathml) {
+      const container = document.getElementById(MATH_DISPLAY_ID);
+      if (!container) {
+        throw new Error('math-display container not found');
+      }
+      await MathJax.startup.promise;
+      MathJax.typesetClear([container]);
+
+      if (ELEM_MATH_RE.test(mathml)) {
+        const transforms = await ensureElemMathPolyfill();
+        // #mathml-output uses white-space:pre; it inherits into the shadow grid.
+        container.style.whiteSpace = 'normal';
+        insertMathMLXml(container, mathml);
+        transforms.transform(container);
+        addHighlightStylesToDrawings();
+        return;
+      }
+
+      container.style.whiteSpace = '';
+      container.innerHTML = mathml;
+      await MathJax.typesetPromise([container]);
+    }
+
+    async function ShowMathError(message) {
+      await MathJax.startup.promise;
+      const container = document.getElementById(MATH_DISPLAY_ID);
+      if (!container) {
+        return;
+      }
+      MathJax.typesetClear([container]);
+      container.textContent = message;
+    }
+
+    // helper function because Rust-side wasn't working per docs
+    function GetTextOfElement(id) {
+      let element = document.getElementById(id);
+      if (element) {
+        return element.value;
+      } else {
+        return "";
+      }
+    }
+
+    function HighlightNavigationElement(id, offset) {
+      const apply = () => {
+        if (window['MathCAT'].navMark) {
+          removeHighlight(window['MathCAT'].navMark, window['MathCAT'].navMarkOffset, 'nav-highlight');
+        }
+        window['MathCAT'].navMark = id;
+        window['MathCAT'].navMarkOffset = offset;
+        highlightID(id, offset, 'nav-highlight');
+      };
+      // defer until after Yew re-render from navigation updates the speech pane
+      requestAnimationFrame(apply);
+    }
+
+    function RemoveFocus(id) {
+      document.getElementById(id).dispatchEvent( new Event("focusout") )
+    }
+
+    function SetCookie(cookie_value) {
+      let answer = document.cookie;
+      if (cookie_value) {
+        // Share prefs across /MathCATDemo, /MathCATDemo/, and /MathCATDemo/input/.
+        // No trailing slash: Chrome rejects Path=/foo/ when the page is /foo.
+        const pathMatch = location.pathname.match(/^(\/[^/]+)/);
+        const path = pathMatch ? pathMatch[1] : '/';
+        const secure = location.protocol === 'https:' ? '; Secure' : '';
+        for (const entry of cookie_value.split(";")) {
+          const trimmed = entry.trim();
+          if (trimmed) {
+            document.cookie = trimmed + "; max-age=31536000; SameSite=Lax; Path=" + path + secure;
+          }
+        }
+      }
+      return answer;
+    }
+    window.SetCookie = SetCookie;
+
+    // For debugging, popup a file selector to reload the file instead of recompiling and waiting
+    function GetFile() {
+      var input = document.createElement('input');
+      input.type = 'file';
+      input.accept='.yaml';
+      input.onchange = e => { 
+        var file = e.target.files[0]; 
+        var reader = new FileReader();
+        reader.readAsText(file,'UTF-8');
+        reader.onload = readerEvent => {
+            var content = readerEvent.target.result; // this is the content of the file
+            window.wasmBindings.load_yaml_file(file.name, content); // 'file.name' is only the last component (security reasons)
+        }
+      }
+      input.click();  // triggers 'onchange'
+    }
+    </script>
+    <script id="MathJax-script" async="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
+    <script>
+      // Set after deploying lambda/tts (see lambda/tts/README.md). Empty disables playback.
+      // window.MATHCAT_TTS_API = '';
+      window.MATHCAT_TTS_API = 'https://uuxu1nom5k.execute-api.us-east-1.amazonaws.com/tts';
+      window['MathCAT'] = {};
+
+      // Function invoked by button click
+      function SpeakText(text, lang) {
+        if (window['MathCAT'].readAloudAudio) {
+          // pause current playback to allow new playback
+          window['MathCAT'].readAloudAudio.pause();
+          removeHighlight(window['MathCAT'].readAloudCurrentMark, 0, 'sync-highlight');
+          console.warn("paused playback");
+        }
+
+        // empty text is a way of stopping speech
+        if (!text) {
+          return;
+        }
+
+        console.log("TTS:", text);
+        speakTextWithProxy(text, lang);
+      }
+
+      function StopSpeech() {
+        if (window['MathCAT'].readAloudAudio) {
+          window['MathCAT'].readAloudAudio.pause();
+          removeHighlight(window['MathCAT'].readAloudCurrentMark, 0, 'sync-highlight');
+        }
+      }
+      window.StopSpeech = StopSpeech;
+
+      function ensureReadAloudAudio() {
+        if (window['MathCAT'].readAloudAudio) {
+          window['MathCAT'].readAloudAudio.pause();
+          return;
+        }
+
+        window['MathCAT'].readAloudAudio = new Audio();
+        window['MathCAT'].readAloudAudio.addEventListener(
+          'ended',
+          () => {
+            removeHighlight(window['MathCAT'].readAloudCurrentMark, 0, 'sync-highlight');
+            window['MathCAT'].readAloudAudio = null;
+          }
+        );
+        window['MathCAT'].readAloudAudio.addEventListener(
+          'timeupdate',
+          () => {
+            let value = '';
+            const target =
+              window['MathCAT'].readAloudAudio.currentTime * 1000 + 100;
+
+            for (const mark of window['MathCAT'].readAloudMarks) {
+              if (mark.time < target) {
+                value = mark.value;
+              }
+            }
+            if (window['MathCAT'].readAloudCurrentMark !== value) {
+              removeHighlight(window['MathCAT'].readAloudCurrentMark, 0, 'sync-highlight');
+              window['MathCAT'].readAloudCurrentMark = value;
+              highlightID(window['MathCAT'].readAloudCurrentMark, 0, 'sync-highlight');
+            }
+          }
+        );
+      }
+
+      function playReadAloudBlob(blob) {
+        ensureReadAloudAudio();
+        const url = URL.createObjectURL(blob);
+        window['MathCAT'].readAloudAudio.src = url;
+        window['MathCAT'].readAloudAudio.play();
+      }
+
+      // Adapted from https://github.com/arnog/mathlive/blob/master/src/editor/speech-read-aloud.ts
+      async function speakTextWithProxy(text, lang) {
+        const apiUrl = window.MATHCAT_TTS_API;
+        if (!apiUrl) {
+          console.warn('MATHCAT_TTS_API is not configured; speech playback disabled.');
+          return;
+        }
+
+        try {
+          const resp = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text, lang }),
+          });
+          if (!resp.ok) {
+            console.warn('TTS proxy error:', resp.status, await resp.text());
+            return;
+          }
+
+          const { marks, audioBase64, mimeType } = await resp.json();
+          window['MathCAT'].readAloudMarks = marks;
+          window['MathCAT'].readAloudTokens = [];
+          for (const mark of window['MathCAT'].readAloudMarks) {
+            if (mark.value) {
+              window['MathCAT'].readAloudTokens.push(mark.value);
+            }
+          }
+          window['MathCAT'].readAloudCurrentMark = '';
+
+          const binary = atob(audioBase64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          const blob = new Blob([bytes], { type: mimeType || 'audio/mpeg' });
+          playReadAloudBlob(blob);
+        } catch (err) {
+          console.warn('speakTextWithProxy error:', err, err.stack);
+        }
+      }
+
+      const leafElements = ['mi', 'mn', 'mo', 'ms', 'mtext'];
+
+      function removeHighlight(id, offset, className) {
+        removeRowHighlights(className);
+        rowHighlighted.delete(className);
+        if (id) {
+          for (const element of findHighlightTargets(id, offset)) {
+            if (offset > 0 && leafElements.includes(element.tagName.toLowerCase().replace('mjx-', ''))) {
+              // for leaf elements, we may have wrapped a span around the content
+              let span = element.querySelector('span.' + className);
+              if (span) {
+                span.replaceWith(...span.childNodes); // unwrap the span
+                element.normalize();  // rejoin the text the span split, so offsets work next time
+              }
+            } else {
+              element.classList.remove(className);
+            }
+          }
+        }
+      }
+
+      function highlightID(id, offset, className) {
+        let targets = findHighlightTargets(id, offset);
+        if (offset === 0) {
+          const rest = addRowHighlights(targets, className);
+          if (rest.length < targets.length) {
+            rowHighlighted.set(className, [id, offset]);
+          }
+          targets = rest;
+        }
+        for (const element of targets) {
+          if (offset > 0 && leafElements.includes(element.tagName.toLowerCase().replace('mjx-', ''))) {
+            // for leaf elements, wrap a span around the content
+            let range = document.createRange();
+            console.log("highlightID: wrapping span around ", element,  " at offset ", offset);
+            const text = element.childNodes.length === 1 && element.firstChild.nodeType === Node.TEXT_NODE ? element.firstChild : null;
+            if (text) {
+              // Plain MathML (a copy in an elementary math drawing): offsets are characters of its text.
+              const start = text.data.length - text.data.trimStart().length + offset - 1;
+              if (start + 1 > text.data.length) {
+                continue;
+              }
+              range.setStart(text, start);
+              range.setEnd(text, start + 1);
+            } else {
+              // MathJax output: one child per character.
+              range.setStart(element, offset - 1);
+              range.setEnd(element, offset);
+            }
+            let span = document.createElement('span');
+            span.classList.add(className);
+            span.style.display = 'inline-block';
+            range.surroundContents(span);
+            console.log("highlightID: wrapped span around ", element, " at offset ", offset);
+          } else {
+            element.classList.add(className);
+            console.log("highlightID: added class to ", element);
+          }
+        }
+      }
+    </script>
+
+    <link rel="stylesheet" href="/MathCATDemo/spatial-braille/index-ba6b1a496405499b.css" integrity="sha384-f0hVvyTZsaMIIVXMPV0IuR7WAGr8lSxqp4agxVzrAc7G/GlCJZOlLJM4Ecui57WC"/>  
+    <!-- for debugging -->
+    
+<script type="module">
+import init, * as bindings from '/MathCATDemo/spatial-braille/math_cat_demo-b9986fb1cd219ac8.js';
+
+const wasm = await init({ module_or_path: '/MathCATDemo/spatial-braille/math_cat_demo-2675a12bc29a33b4_bg.wasm' });
+
+
+window.wasmBindings = bindings;
+
+
+dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
+
+</script>  
+<link rel="modulepreload" href="/MathCATDemo/spatial-braille/math_cat_demo-b9986fb1cd219ac8.js" crossorigin="anonymous" integrity="sha384-gBn0KD8gRXhFVcecw/A4em3vmBfp+3g4Xharp5eKoM5Jpgqn/qgzSaeBuqt/knQd"><link rel="preload" href="/MathCATDemo/spatial-braille/math_cat_demo-2675a12bc29a33b4_bg.wasm" crossorigin="anonymous" integrity="sha384-lsyZCveEQv04w0cgi7zqmvHXhTGahIq35/HrQ2dc473eyi3jPSOAGE0ikf0FcWKx" as="fetch" type="application/wasm"></head>
+</html>
