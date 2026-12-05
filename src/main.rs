@@ -368,7 +368,18 @@ fn update_speech_and_braille(component: &mut Model) {
     
             let mut result = String::with_capacity(braille.len());
             for ch in braille.chars() {
-                let i = (ch as usize - 0x2800) &0x3F;     // eliminate dots 7 and 8 if present
+                // Spatial braille uses '\n' between rows; keep non-cell chars as-is.
+                let code = ch as u32;
+                if !(0x2800..=0x28FF).contains(&code) {
+                    match ch {
+                        '&' => result.push_str("&amp;"),
+                        '<' => result.push_str("&lt;"),
+                        '>' => result.push_str("&gt;"),
+                        _ => result.push(ch),
+                    }
+                    continue;
+                }
+                let i = ((code - 0x2800) as usize) & 0x3F; // drop dots 7 and 8 if present
                 // ASCII Braille uses < > &; this string is assigned via innerHTML.
                 let ascii = match UNICODE_TO_ASCII[i] {
                     '&' => "&amp;".to_string(),
@@ -376,7 +387,7 @@ fn update_speech_and_braille(component: &mut Model) {
                     '>' => "&gt;".to_string(),
                     c => c.to_string(),
                 };
-                if ch as usize > 0x283F {
+                if code > 0x283F {
                     result.push_str(&format!("<span style='font-weight:bold'>{}</span>", ascii));
                 } else {
                     result.push_str(&ascii);
