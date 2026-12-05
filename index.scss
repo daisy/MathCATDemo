@@ -1,3 +1,12 @@
+// Braille patterns from DejaVu Sans (fonts/DejaVu-LICENSE.txt): every cell, including the
+// blank U+2800, has the same width, so spatial braille lines up. Only used for U+2800-28FF.
+@font-face {
+  font-family: "Braille Cells";
+  src: url("fonts/DejaVuSans-Braille.woff2") format("woff2");
+  unicode-range: U+2800-28FF;
+  font-display: block;
+}
+
 body {
   font-family: sans-serif;
   max-width: 50em;
@@ -99,8 +108,10 @@ textarea {
   width: 100%;
 }
 
+#braille, #ueb-braille-input {
+  font-family: "Braille Cells", courier, monospace;
+}
 #braille {
-  font-family: courier;
   font-size: 150%;
   // Spatial braille is several lines. Size the field to the longest line and to
   // every line, instead of wrapping or scrolling inside the page column.
