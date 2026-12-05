@@ -44,6 +44,7 @@ enum Msg {
     SpeechVerbosity(&'static str),
     SayCaps(&'static str),
     BrailleCode(String),
+    BrailleLineLength(String),
     BrailleDisplayAs(&'static str),
     TTS(&'static str),
     Dots(&'static str),
@@ -70,6 +71,8 @@ struct Model {
     nav_offset: usize,
     braille_code: String,
     supported_braille_codes: Vec<String>,
+    /// Braille display cells; "0" means linear (no line breaking).
+    braille_line_length: String,
     braille_display_as: String,
     braille_dots78: String,
     braille: String,
@@ -96,6 +99,7 @@ impl Model {
         cookie += &format!("verbosity={};", self.verbosity);
         cookie += &format!("say_caps={};", self.say_caps);
         cookie += &format!("braille_code={};", self.braille_code);
+        cookie += &format!("braille_line_length={};", self.braille_line_length);
         cookie += &format!("braille_display_as={};", self.braille_display_as);
         cookie += &format!("braille_dots78={};", self.braille_dots78);
         cookie += &format!("tts={};", self.tts);
@@ -124,6 +128,7 @@ impl Model {
         Self::apply_pref("TTS", tts);
         Self::apply_pref("Bookmark", "true".to_string());
         Self::apply_pref("BrailleCode", self.braille_code.clone());
+        Self::apply_pref("BrailleLineLength", self.braille_line_length.clone());
         Self::apply_pref("BrailleNavHighlight", self.braille_dots78.clone());
     }
 
@@ -176,6 +181,11 @@ impl Model {
                 "verbosity" => model.verbosity = value,
                 "say_caps" => model.say_caps = value=="true",
                 "braille_code" => model.braille_code = value,
+                "braille_line_length" => {
+                    if value.parse::<u32>().is_ok() {
+                        model.braille_line_length = value;
+                    }
+                },
                 "braille_display_as" => model.braille_display_as = value,
                 "braille_dots78" => model.braille_dots78 = value,
                 "tts" => model.tts = value,
@@ -343,6 +353,9 @@ fn update_speech_and_braille(component: &mut Model) {
 
     if component.update_braille {
         set_preference("BrailleNavHighlight".to_string(), component.braille_dots78.clone()).unwrap();
+        if let Err(e) = set_preference("BrailleLineLength".to_string(), component.braille_line_length.clone()) {
+            error!("Failed to set BrailleLineLength: {}", e);
+        }
         let mut braille = match get_braille(component.nav_id.clone()) {
             Ok(str) => str,
             Err(e) => errors_to_string(&e),
@@ -401,6 +414,7 @@ impl Component for Model {
             braille_dots78: "EndPoints".to_string(),
             braille_code: "Nemeth".to_string(),
             supported_braille_codes: Vec::new(),
+            braille_line_length: "0".to_string(),
             braille_display_as: "Dots".to_string(),
             braille: String::default(),
             braille_node_ref: NodeRef::default(),
@@ -574,6 +588,23 @@ impl Component for Model {
                 self.braille_code = text;
                 Self::apply_pref("BrailleCode", self.braille_code.clone());
                 self.update_braille = true;
+            },
+            Msg::BrailleLineLength(text) => {
+                // Only digits are allowed: drop anything else that was typed or pasted.
+                let digits: String = text.chars().filter(|c| c.is_ascii_digit()).collect();
+                if digits != text {
+                    if let Some(input) = yew::utils::document().get_element_by_id("braille_line_length")
+                        .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                        input.set_value(&digits);
+                    }
+                }
+                // An empty field means linear (0).
+                let value = if digits.is_empty() { Some(0) } else { digits.parse::<u32>().ok() };
+                if let Some(value) = value {
+                    self.braille_line_length = value.to_string();
+                    Self::apply_pref("BrailleLineLength", self.braille_line_length.clone());
+                    self.update_braille = true;
+                }
             },
             Msg::BrailleDisplayAs(text) => {
                 self.braille_display_as = text.to_string();
@@ -806,6 +837,13 @@ impl Component for Model {
                                 }
                             }) }
                             </select></span>
+                        </td>
+                        <td colspan="5" class="next-group"><label id="braille-line-length-label" for="braille_line_length">
+                                {"Braille Display Cells (use 0 for linear): "}</label>
+                            <input type="text" id="braille_line_length" name="braille_line_length"
+                                inputmode="numeric" size="4" autocomplete="off"
+                                value={self.braille_line_length.clone()}
+                                oninput=self.link.callback(|e: InputData| Msg::BrailleLineLength(e.value)) />
                         </td>
                     </tr><tr>
                         <td>{"View Braille As:"}</td>
