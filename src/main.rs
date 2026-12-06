@@ -425,7 +425,7 @@ impl Component for Model {
             braille_dots78: "EndPoints".to_string(),
             braille_code: "Nemeth".to_string(),
             supported_braille_codes: Vec::new(),
-            braille_line_length: "0".to_string(),
+            braille_line_length: "40".to_string(),
             braille_display_as: "Dots".to_string(),
             braille: String::default(),
             braille_node_ref: NodeRef::default(),
