@@ -701,18 +701,22 @@ impl Component for Model {
         #[cfg(feature = "braille-input")]
         let ueb_input = html! {
             <>
-                <div>
-                    <label for="ueb-braille-input">{"UEB Braille Input: "}</label>
-                    <input type="text" id="ueb-braille-input" size="80" autocorrect="off"
-                        autocomplete="off"
-                        aria-describedby="ueb-braille-error"
-                        oninput=self.link.callback(|e: InputData| Msg::UebBrailleInput(e.value)) />
-                </div>
-                <div id="ueb-braille-error-row" aria-live="assertive">
-                    <label for="ueb-braille-error">{"UEB Braille Error: "}</label>
-                    <input type="text" id="ueb-braille-error" size="80" readonly=true
-                        value={self.ueb_braille_error.clone()} />
-                </div>
+                <section role="region" aria-labelledby="ueb-braille-input-label">
+                    <div>
+                        <label id="ueb-braille-input-label" for="ueb-braille-input">{"UEB Braille Input: "}</label>
+                        <input type="text" id="ueb-braille-input" size="80" autocorrect="off"
+                            autocomplete="off"
+                            aria-describedby="ueb-braille-error"
+                            oninput=self.link.callback(|e: InputData| Msg::UebBrailleInput(e.value)) />
+                    </div>
+                </section>
+                <section role="region" aria-labelledby="ueb-braille-error-label">
+                    <div id="ueb-braille-error-row" aria-live="assertive">
+                        <label id="ueb-braille-error-label" for="ueb-braille-error">{"UEB Braille Error: "}</label>
+                        <input type="text" id="ueb-braille-error" size="80" readonly=true
+                            value={self.ueb_braille_error.clone()} />
+                    </div>
+                </section>
             </>
         };
         #[cfg(not(feature = "braille-input"))]
@@ -721,13 +725,15 @@ impl Component for Model {
         html! {
             <div>
                 <h1>{"MathCAT Demo "}<span id="version-info">{get_version_info()}</span></h1>
-                <h2 id="math-input-heading">
-                    <label id="math-input-label" for="mathml-input">{"Math Input Area"}</label>
-                </h2>
-                <textarea id="mathml-input" aria-labelledby="math-input-label" rows="5" cols="80" autocorrect="off"
-                    placeholder={INPUT_MESSAGE}>
-                    {INPUT_MESSAGE.to_string() + START_FORMULA}
-                </textarea>
+                <section role="region" aria-labelledby="math-input-label">
+                    <h2 id="math-input-heading">
+                        <label id="math-input-label" for="mathml-input">{"Math Input Area"}</label>
+                    </h2>
+                    <textarea id="mathml-input" aria-labelledby="math-input-label" rows="5" cols="80" autocorrect="off"
+                        placeholder={INPUT_MESSAGE}>
+                        {INPUT_MESSAGE.to_string() + START_FORMULA}
+                    </textarea>
+                </section>
                 <br />
                 <div>
                 <input type="button" value="Generate Speech and Braille" id="render-button"
@@ -775,6 +781,7 @@ impl Component for Model {
                     {self.display.clone()}
                 </div>
                 
+                <section role="region" aria-labelledby="speech-label">
                 <table id="speech-table" role="presentation">
                     <tr>     // 1x2 outside table
                         <td><h2 id="speech-heading"><label id="speech-label" for="speech">{"Speech"}</label></h2></td>
@@ -836,6 +843,8 @@ impl Component for Model {
                 <textarea id="speech" aria-labelledby="speech-label" readonly=true rows="3" cols="80" autocorrect="off">
                     {&self.speech}
                 </textarea>
+                </section>
+                <section role="region" aria-labelledby="braille-heading">
                 <table id="braille-table" role="presentation">
                     <tr>
                         <td><h2 id="braille-heading">{"Braille"}</h2></td>
@@ -849,12 +858,15 @@ impl Component for Model {
                             }) }
                             </select></span>
                         </td>
-                        <td colspan="5" class="next-group"><label id="braille-line-length-label" for="braille_line_length">
-                                {"Braille Display Cells (use 0 for linear): "}</label>
-                            <input type="text" id="braille_line_length" name="braille_line_length"
-                                inputmode="numeric" size="4" autocomplete="off"
-                                value={self.braille_line_length.clone()}
-                                oninput=self.link.callback(|e: InputData| Msg::BrailleLineLength(e.value)) />
+                        <td colspan="5" class="next-group">
+                            <section role="region" aria-labelledby="braille-line-length-label">
+                                <label id="braille-line-length-label" for="braille_line_length">
+                                    {"Braille Display Cells (use 0 for linear): "}</label>
+                                <input type="text" id="braille_line_length" name="braille_line_length"
+                                    inputmode="numeric" size="4" autocomplete="off"
+                                    value={self.braille_line_length.clone()}
+                                    oninput=self.link.callback(|e: InputData| Msg::BrailleLineLength(e.value)) />
+                            </section>
                         </td>
                     </tr><tr>
                         <td>{"View Braille As:"}</td>
@@ -890,6 +902,7 @@ impl Component for Model {
                 <div role="textbox" aria-readonly="true" tabindex="0" aria-labelledby="braille-heading" id="braille"
                     ref={self.braille_node_ref.clone()}>
                 </div>
+                </section>
                 <p>
                   <a href="https://github.com/daisy/MathCAT/issues" target="_blank" rel="noreferrer">{"Please report bugs here."}</a>
                 </p>
