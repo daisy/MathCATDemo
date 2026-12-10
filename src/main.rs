@@ -899,9 +899,9 @@ impl Component for Model {
                             <label for="DotsAll">{"All"}</label></td>
                     </tr>
                 </table>
-                <div role="textbox" aria-readonly="true" tabindex="0" aria-labelledby="braille-heading" id="braille"
+                <pre aria-labelledby="braille-heading" id="braille"
                     ref={self.braille_node_ref.clone()}>
-                </div>
+                </pre>
                 </section>
                 <p>
                   <a href="https://github.com/daisy/MathCAT/issues" target="_blank" rel="noreferrer">{"Please report bugs here."}</a>
@@ -913,7 +913,11 @@ impl Component for Model {
     fn rendered(&mut self, _first_render: bool) {
         // this allows for bolding of chars in the braille ASCII display
         let el = self.braille_node_ref.cast::<Element>().unwrap();
-        el.set_inner_html(&self.braille);
+        if self.braille_display_as == "ASCIIBraille" {
+            el.set_inner_html(&self.braille);
+        } else {
+            el.set_text_content(Some(&self.braille));
+        }
         if !self.nav_id.is_empty() {
             highlight_nav_element(&self.nav_id, self.nav_offset);
         }
