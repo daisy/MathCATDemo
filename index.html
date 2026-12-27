@@ -729,7 +729,7 @@ window.wasmBindings = bindings;
 let wasm;
 try {
 
-    wasm = await init({ module_or_path: '/MathCATDemo/math_cat_demo-b254a8c6b3ec866a_bg.wasm' });
+    wasm = await init({ module_or_path: '/MathCATDemo/math_cat_demo-f6fb9b0411c72bc6_bg.wasm' });
 } catch (error) {
     dispatchEvent(new CustomEvent("TrunkApplicationStartupFailed", {detail: {error}}));
     throw error;
@@ -739,5 +739,5 @@ try {
 dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
 </script>  
-<link rel="modulepreload" href="/MathCATDemo/math_cat_demo-db80cdc888d6f85c.js" crossorigin="anonymous" integrity="sha384-dawKSpYtx/vl+/9KzKTS+PDWjtrR875wcjQc21mroMX7gdab+5DlYRGa2ilClB+u"><link rel="preload" href="/MathCATDemo/math_cat_demo-b254a8c6b3ec866a_bg.wasm" crossorigin="anonymous" integrity="sha384-6ZRgjChsSsPe4fVLZfsp6MtXEV31eS6920EmmbfadG0/kSB5+Fnwo0e3Jip6paii" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="/MathCATDemo/math_cat_demo-db80cdc888d6f85c.js" crossorigin="anonymous" integrity="sha384-dawKSpYtx/vl+/9KzKTS+PDWjtrR875wcjQc21mroMX7gdab+5DlYRGa2ilClB+u"><link rel="preload" href="/MathCATDemo/math_cat_demo-f6fb9b0411c72bc6_bg.wasm" crossorigin="anonymous" integrity="sha384-mE4BYsTEW8zim+BElFxfXF171kfKTeMBiGD2svywifjzV4uHJRzYS5GBYNAuo05h" as="fetch" type="application/wasm"></head>
 </html>
