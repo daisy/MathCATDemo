@@ -723,14 +723,14 @@
     <!-- for debugging -->
     
 <script type="module">
-import init, * as bindings from '/MathCATDemo/spatial-braille/math_cat_demo-67ed2e77c3f4cf9b.js';
+import init, * as bindings from '/MathCATDemo/spatial-braille/math_cat_demo-b6564948b5f70182.js';
 
 window.wasmBindings = bindings;
 
 let wasm;
 try {
 
-    wasm = await init({ module_or_path: '/MathCATDemo/spatial-braille/math_cat_demo-8c958da8430c4c7f_bg.wasm' });
+    wasm = await init({ module_or_path: '/MathCATDemo/spatial-braille/math_cat_demo-3278a9a599bb9171_bg.wasm' });
 } catch (error) {
     dispatchEvent(new CustomEvent("TrunkApplicationStartupFailed", {detail: {error}}));
     throw error;
@@ -740,5 +740,5 @@ try {
 dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
 </script>  
-<link rel="modulepreload" href="/MathCATDemo/spatial-braille/math_cat_demo-67ed2e77c3f4cf9b.js" crossorigin="anonymous" integrity="sha384-3WYNCuNLySoGle0EYmvvoPDFcBoGZ1q+XyRkIgRoPf5YL20xgTwStuJcDZHlo9kf"><link rel="preload" href="/MathCATDemo/spatial-braille/math_cat_demo-8c958da8430c4c7f_bg.wasm" crossorigin="anonymous" integrity="sha384-PHixtrUj14iXkVUwQ2hGjBizkWA5cYmObaZTr7izogQshxwm3dBa49MIYeh/nICt" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="/MathCATDemo/spatial-braille/math_cat_demo-b6564948b5f70182.js" crossorigin="anonymous" integrity="sha384-ni6PyWlVfMEhNDGQuNn/Qc4VGRMH1b1SUGmvtdYj+xa17JxrmvAnQ883fBWwhhJC"><link rel="preload" href="/MathCATDemo/spatial-braille/math_cat_demo-3278a9a599bb9171_bg.wasm" crossorigin="anonymous" integrity="sha384-ZDskiKPI/pJ/id8yCFDasWbd3pDu001Y3jJzet+u8qdxXEFporOvkd7RebIdayl6" as="fetch" type="application/wasm"></head>
 </html>
